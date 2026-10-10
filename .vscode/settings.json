@@ -1,0 +1,8 @@
+{
+    "cmake.options.statusBarVisibility": "visible",
+    "cmake.buildBeforeRun": true,
+    "cmake.configureOnOpen": false,
+    "cmake.useCMakePresets": "always",
+    "clang-format.executable": "C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/Llvm/bin/clang-format.exe",
+    "cmake.cmakePath": "${env:PICO_DEV_PATH}/cmake/v3.31.5/bin/cmake.exe"
+}
