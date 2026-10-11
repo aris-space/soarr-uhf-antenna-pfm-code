@@ -10,6 +10,7 @@
 
 #include "burn.h"
 #include "cli_line.h"
+#include "deploy.h"
 #include "tickCount.h"
 
 /* Input path from the USB serial port to the CLI task.
@@ -86,6 +87,7 @@ static void cmd_help(void)
     printf("# meta <I_mA> <Vres_mV> [note...]   tags the next burn (consumed by one burn)\n");
     printf("# burn <door 1-4> <rear|backup>   gate on until the switch releases, then one CSV line\n");
     printf("# gate <door 1-4> <rear|backup> <on|off>   raw gate, no auto-off, no switch watching\n");
+    printf("# deploy <ok|fail> [note...]   log whether the antenna deployed after the last finished burn\n");
     printf("# abort    gate off at once (prints GATE line if a raw gate was on)\n");
     printf("OK\n");
 }
@@ -132,6 +134,34 @@ static void cmd_meta(int argc, char *argv[])
         return;
     }
     BURN_meta_set(i_mA, v_mV, argc >= 4 ? argv[3] : "");
+    printf("OK\n");
+}
+
+/* deploy <ok|fail> [note...]; argv[2] is the whole note (see execute_line). Logs against the
+ * last finished burn; may be repeated, each call adds a line. */
+static void cmd_deploy(int argc, char *argv[])
+{
+    bool ok;
+    if (argc >= 2 && CLIL_streq(argv[1], "ok")) {
+        ok = true;
+    } else if (argc >= 2 && CLIL_streq(argv[1], "fail")) {
+        ok = false;
+    } else {
+        printf("ERR usage: deploy <ok|fail> [note...]\n");
+        return;
+    }
+    uint32_t run = BURN_last_finished_run();
+    if (run == 0) {
+        printf("ERR no burn has finished yet\n");
+        return;
+    }
+    char note[CLIL_MAX_LINE];
+    strncpy(note, argc >= 3 ? argv[2] : "", sizeof note - 1);
+    note[sizeof note - 1] = '\0';
+    DEP_sanitise_note(note);
+    char line[CLIL_MAX_LINE + 32];
+    DEP_format_line(line, sizeof line, run, ok, note);
+    printf("%s\n", line);
     printf("OK\n");
 }
 
@@ -203,6 +233,11 @@ static void execute_line(char *line)
         /* The last argument must be the whole free-text note, inner spaces kept. */
         argc = CLIL_split(orig, argv, 4);
         cmd_meta(argc, argv);
+        return;
+    }
+    if (CLIL_streq(argv[0], "deploy")) {
+        argc = CLIL_split(orig, argv, 3);   /* same for the deploy note */
+        cmd_deploy(argc, argv);
         return;
     }
     if (CLIL_streq(argv[0], "help")) {
