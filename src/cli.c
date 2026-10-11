@@ -161,8 +161,11 @@ static void cmd_abort(void)
 {
     int d = 0, p = 0;
     uint32_t ms = 0;
-    if (BURN_abort(&d, &p, &ms) == GATEC_OK) {
-        printf("GATE,%d,%s,off,%lu\n", d + 1, k_pos_name[p], (unsigned long)ms);
+    bool was_burn = false;
+    if (BURN_abort(&d, &p, &ms, &was_burn) == GATEC_OK) {
+        if (!was_burn) {        /* a burn is reported by its ABORT CSV line instead */
+            printf("GATE,%d,%s,off,%lu\n", d + 1, k_pos_name[p], (unsigned long)ms);
+        }
         printf("OK\n");
     } else {
         printf("ERR nothing running\n");
