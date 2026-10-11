@@ -119,3 +119,24 @@ bool CLIL_streq(const char *a, const char *b)
     }
     return *a == *b;
 }
+
+bool CLIL_parse_channel(const char *door_arg, const char *pos_arg, int *door, int *pos)
+{
+    if (door_arg == NULL || pos_arg == NULL) {
+        return false;
+    }
+    if (door_arg[0] < '1' || door_arg[0] > '4' || door_arg[1] != '\0') {
+        return false;
+    }
+    int p;
+    if (CLIL_streq(pos_arg, "rear")) {
+        p = 0;
+    } else if (CLIL_streq(pos_arg, "backup")) {
+        p = 1;
+    } else {
+        return false;
+    }
+    *door = door_arg[0] - '1';
+    *pos = p;
+    return true;
+}
