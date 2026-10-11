@@ -240,6 +240,18 @@ def main():
         check("burn after the consumed meta -> ERR", is_err(send(ser, "burn 1 rear")))
         st = status(ser)
         check("...nothing started", st.get("run") == run0 + 1 and all_off(st) and st.get("meta") == "none", st["raw"])
+
+        # --- the same sanitised note comes out in the ABORT line (needs the abort slice) ---
+        check("meta for the abort case -> OK", send(ser, 'meta 171 2100 a,"b",c') == ["OK"])
+        check("burn 2 backup -> OK", send(ser, "burn 2 backup") == ["OK"])
+        time.sleep(0.3)
+        ser.write(b"abort\r\n")
+        lines = read_lines(ser, 1.5)
+        csv = [l for l in lines if CSV_RE.match(l)]
+        check("abort: exactly one CSV line", len(csv) == 1, lines)
+        if csv:
+            check("ABORT line carries the sanitised note",
+                  re.fullmatch(r'\d+,2,backup,171,2100,359\.1,\d+,\d+\.\d,ABORT,"a;\'b\';c"', csv[0]) is not None, csv[0])
     finally:
         try:
             ser.write(b"abort\r\n")
