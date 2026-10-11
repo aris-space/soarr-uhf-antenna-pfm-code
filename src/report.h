@@ -39,6 +39,12 @@ uint32_t RPT_ms_from_us(uint64_t t_us);     /* rounded to the nearest ms */
 size_t   RPT_format_line(char *buf, size_t size, uint32_t run, int door, int pos,
                          const rpt_meta_t *meta, uint64_t t_us, rpt_outcome_t outcome);
 
+/* Make a free-text note safe for one CSV field: ',' becomes ';', '"' becomes '\''. Copies
+ * src (NULL = empty) into dst, truncated to size-1 characters and always NUL-terminated
+ * (size 0 writes nothing). Returns the length written. Used for the `meta` note and the
+ * `deploy` note. */
+size_t   RPT_sanitise_note(char *dst, size_t size, const char *src);
+
 /* Parse a plain decimal number ("204", "204.5", ".5"). False for anything else (empty,
  * trailing characters, nan, inf); *out is untouched on failure. */
 bool     RPT_parse_number(const char *s, double *out);

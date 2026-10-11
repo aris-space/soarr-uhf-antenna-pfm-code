@@ -150,6 +150,9 @@ static void cmd_burn(int argc, char *argv[])
     case BURN_START_NO_META:
         printf("ERR no meta, give meta <I_mA> <Vres_mV> first\n");
         break;
+    case BURN_START_SWITCH_RELEASED:
+        printf("ERR door %d switch already reads released, nothing to burn\n", d + 1);
+        break;
     case BURN_START_BUSY:
     default:
         printf("ERR a gate is on or a burn is running, use abort first\n");

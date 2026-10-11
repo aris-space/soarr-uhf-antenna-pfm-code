@@ -52,14 +52,16 @@ bool BURN_switch_released(int door);
 
 /* ---- burn (the `meta` and `burn` commands) --------------------------------------- */
 
-/* Store the values for the next burn (overwrites a pending one). The note is copied and
- * truncated to RPT_NOTE_MAX-1 characters, otherwise stored as given. */
+/* Store the values for the next burn (overwrites a pending one). The note is sanitised
+ * (RPT_sanitise_note: commas become semicolons, double quotes single quotes) and truncated
+ * to RPT_NOTE_MAX-1 characters. */
 void BURN_meta_set(double I_mA, double Vres_mV, const char *note);
 
 typedef enum {
     BURN_START_OK,
     BURN_START_BUSY,            /* a gate is on or a burn is running */
     BURN_START_NO_META,         /* no meta given for this burn */
+    BURN_START_SWITCH_RELEASED, /* the door's switch already reads released: would end at once */
     BURN_START_BAD_CHANNEL
 } burn_start_t;
 

@@ -137,6 +137,54 @@ static void test_parse_number(void)
     CHECK(NEAR(v, -1));                                 /* untouched on failure */
 }
 
+static void test_sanitise_note(void)
+{
+    char out[RPT_NOTE_MAX];
+    size_t n;
+    n = RPT_sanitise_note(out, sizeof out, "R=12 ohm, 21C, \"dry\"");
+    CHECK(strcmp(out, "R=12 ohm; 21C; 'dry'") == 0);
+    CHECK(n == strlen(out));
+    n = RPT_sanitise_note(out, sizeof out, "plain note");
+    CHECK(strcmp(out, "plain note") == 0 && n == 10);
+    n = RPT_sanitise_note(out, sizeof out, ",,\"\"");
+    CHECK(strcmp(out, ";;''") == 0 && n == 4);
+    n = RPT_sanitise_note(out, sizeof out, "");
+    CHECK(out[0] == '\0' && n == 0);
+    n = RPT_sanitise_note(out, sizeof out, NULL);
+    CHECK(out[0] == '\0' && n == 0);
+    /* apostrophe, semicolon and inner spaces are kept as typed */
+    RPT_sanitise_note(out, sizeof out, "it's a; b  c");
+    CHECK(strcmp(out, "it's a; b  c") == 0);
+}
+
+static void test_sanitise_note_truncates_and_terminates(void)
+{
+    char out[8];
+    size_t n = RPT_sanitise_note(out, sizeof out, "abc,def,ghi,jkl");
+    CHECK(n == 7 && strcmp(out, "abc;def") == 0);
+    char guard[4] = { 'x', 'x', 'x', 'x' };
+    n = RPT_sanitise_note(guard, 1, "abc");           /* room for the NUL only */
+    CHECK(n == 0 && guard[0] == '\0' && guard[1] == 'x');
+    guard[0] = 'x';
+    CHECK(RPT_sanitise_note(guard, 0, "abc") == 0 && guard[0] == 'x');  /* size 0: nothing written */
+}
+
+static void test_sanitised_note_keeps_the_csv_line_to_ten_fields(void)
+{
+    char note[RPT_NOTE_MAX], buf[300];
+    RPT_sanitise_note(note, sizeof note, "a,b,\"c\",d");
+    rpt_meta_t m = meta(204, 2450, note);
+    RPT_format_line(buf, sizeof buf, 1, 0, 0, &m, 1000000, RPT_CUT);
+    int commas = 0, quotes = 0;
+    for (const char *c = buf; *c; c++) {
+        commas += *c == ',';
+        quotes += *c == '"';
+    }
+    CHECK(commas == 9);         /* 10 fields, so no comma from the note */
+    CHECK(quotes == 2);         /* only the two quotes around the note */
+    CHECK(strstr(buf, ",\"a;b;'c';d\"") != NULL);
+}
+
 int main(void)
 {
     test_power_levels_of_the_test_plan();
@@ -150,6 +198,9 @@ int main(void)
     test_abort_outcome_text();
     test_line_has_no_newline_and_never_overflows();
     test_parse_number();
+    test_sanitise_note();
+    test_sanitise_note_truncates_and_terminates();
+    test_sanitised_note_keeps_the_csv_line_to_ten_fields();
     printf("%d checks, %d failed\n", g_run, g_fail);
     return g_fail ? 1 : 0;
 }
