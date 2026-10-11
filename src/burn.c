@@ -131,12 +131,12 @@ static void burn_mark_finished(uint32_t run)
 
 /* A cut is confirmed: gate off first, then everything else. t_cut_us is the timestamp of
  * the first release edge. */
-static void burn_finish_cut(const burn_run_t *run, uint64_t t_cut_us)
+static bool burn_finish_cut(const burn_run_t *run, uint64_t t_cut_us)
 {
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     if (!s_run.active || s_run.run != run->run) {
-        xSemaphoreGive(s_mutex);        /* abort won the race: nothing left to do */
-        return;
+        xSemaphoreGive(s_mutex);        /* abort won the race: its EV_ABORT prints the line */
+        return false;
     }
     BURN_gate_set(run->door, run->pos, false);      /* gate off before any print */
     irq_disarm(run->door);
@@ -150,6 +150,18 @@ static void burn_finish_cut(const burn_run_t *run, uint64_t t_cut_us)
     RPT_format_line(line, sizeof line, run->run, run->door, run->pos, &run->meta, t_us, RPT_CUT);
     printf("%s\n", line);
     burn_mark_finished(run->run);       /* after the print: `deploy` then always has a line to refer to */
+    return true;
+}
+
+/* The user aborted: BURN_abort (CLI task) already drove the gate off, so only the line is
+ * left. t_abort_us is the abort's timestamp, taken right after the gates went off. */
+static void burn_print_abort(const burn_run_t *run, uint64_t t_abort_us)
+{
+    uint64_t t_us = t_abort_us >= run->t0_us ? t_abort_us - run->t0_us : 0;
+    char line[RPT_NOTE_MAX + 96];
+    RPT_format_line(line, sizeof line, run->run, run->door, run->pos, &run->meta, t_us, RPT_ABORT);
+    printf("%s\n", line);
+    burn_mark_finished(run->run);
 }
 
 static void burn_task(void *pvParameters)
@@ -158,6 +170,7 @@ static void burn_task(void *pvParameters)
     debo_t deb;
     burn_run_t cur;
     bool running = false;
+    bool have_cur = false;      /* cur is a burn whose line is not printed yet */
 
     DEBO_init(&deb);
     memset(&cur, 0, sizeof cur);
@@ -182,6 +195,7 @@ static void burn_task(void *pvParameters)
                 cur = s_run;
                 xSemaphoreGive(s_mutex);
                 running = cur.active;
+                have_cur = true;
                 DEBO_init(&deb);
                 break;
             case EV_RELEASED:
@@ -191,7 +205,10 @@ static void burn_task(void *pvParameters)
                 }
                 break;
             case EV_ABORT:
-                /* The ABORT slice prints the ABORT CSV line here (cur holds the run). */
+                if (have_cur) {
+                    burn_print_abort(&cur, ev.t_us);
+                    have_cur = false;
+                }
                 running = false;
                 DEBO_init(&deb);
                 break;
@@ -202,7 +219,9 @@ static void burn_task(void *pvParameters)
 
         if (confirmed) {
             running = false;
-            burn_finish_cut(&cur, t_cut);
+            if (burn_finish_cut(&cur, t_cut)) {
+                have_cur = false;
+            }
         }
     }
 }
@@ -289,20 +308,29 @@ gatec_result_t BURN_gate_off(int door, int pos, uint32_t *elapsed_ms)
     return r;
 }
 
-gatec_result_t BURN_abort(int *door, int *pos, uint32_t *elapsed_ms)
+gatec_result_t BURN_abort(int *door, int *pos, uint32_t *elapsed_ms, bool *was_burn)
 {
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     BURN_all_off();                     /* every gate off first, then bookkeeping */
-    gatec_result_t r = GATEC_abort(&s_gate, TCNT_get_time_us_64(), door, pos, elapsed_ms);
-    if (s_run.active) {
-        /* Seam for the ABORT slice: a running burn ends here. For now the burn task is
-         * only told to forget it; no CSV line. s_run still holds door/pos/t0/meta. */
+    uint64_t t_abort_us = TCNT_get_time_us_64();
+    gatec_result_t r = GATEC_abort(&s_gate, t_abort_us, door, pos, elapsed_ms);
+    bool burn = s_run.active;
+    if (burn) {
+        /* A running burn ends here: the gate is already off, the burn task only prints the
+         * ABORT line (s_run keeps door/pos/t0/meta). Edge events still queued are moot, so a
+         * full queue is cleared to make sure the abort gets through. */
         irq_disarm(s_run.door);
         s_run.active = false;
-        burn_event_t ev = { EV_ABORT, TCNT_get_time_us_64() };
-        (void)xQueueSend(s_events, &ev, 0);
+        burn_event_t ev = { EV_ABORT, t_abort_us };
+        if (xQueueSend(s_events, &ev, 0) != pdTRUE) {
+            xQueueReset(s_events);
+            (void)xQueueSend(s_events, &ev, 0);
+        }
     }
     xSemaphoreGive(s_mutex);
+    if (was_burn) {
+        *was_burn = burn;
+    }
     return r;
 }
 
