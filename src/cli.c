@@ -1,6 +1,7 @@
 #include "cli.h"
 
 #include <stdio.h>
+#include <string.h>
 #include "pico/stdlib.h"
 #include "pico/stdio_usb.h"
 #include "FreeRTOS.h"
@@ -82,6 +83,8 @@ static void cmd_help(void)
     printf("# commands (case-insensitive, one per line, reply ends with OK or ERR):\n");
     printf("# help     list commands\n");
     printf("# status   gates, switches, pending meta, run counter\n");
+    printf("# meta <I_mA> <Vres_mV> [note...]   tags the next burn (consumed by one burn)\n");
+    printf("# burn <door 1-4> <rear|backup>   gate on until the switch releases, then one CSV line\n");
     printf("# gate <door 1-4> <rear|backup> <on|off>   raw gate, no auto-off, no switch watching\n");
     printf("# abort    gate off at once (prints GATE line if a raw gate was on)\n");
     printf("OK\n");
@@ -112,9 +115,45 @@ static void cmd_gate(int argc, char *argv[])
         if (r == GATEC_OK) {
             printf("GATE,%d,%s,off,%lu\n", d + 1, k_pos_name[p], (unsigned long)ms);
             printf("OK\n");
+        } else if (r == GATEC_BUSY) {
+            printf("ERR a burn is running, use abort\n");
         } else {
             printf("ERR gate %d %s was not on (pin driven off)\n", d + 1, k_pos_name[p]);
         }
+    }
+}
+
+/* meta <I_mA> <Vres_mV> [note...]; argv[3] is the whole note (see execute_line). */
+static void cmd_meta(int argc, char *argv[])
+{
+    double i_mA, v_mV;
+    if (argc < 3 || !RPT_parse_number(argv[1], &i_mA) || !RPT_parse_number(argv[2], &v_mV)) {
+        printf("ERR usage: meta <I_mA> <Vres_mV> [note...]\n");
+        return;
+    }
+    BURN_meta_set(i_mA, v_mV, argc >= 4 ? argv[3] : "");
+    printf("OK\n");
+}
+
+/* burn <door 1-4> <rear|backup>: returns at once, the CSV line comes when the burn ends. */
+static void cmd_burn(int argc, char *argv[])
+{
+    int d, p;
+    if (argc != 3 || !CLIL_parse_channel(argv[1], argv[2], &d, &p)) {
+        printf("ERR usage: burn <door 1-4> <rear|backup>\n");
+        return;
+    }
+    switch (BURN_start(d, p)) {
+    case BURN_START_OK:
+        printf("OK\n");
+        break;
+    case BURN_START_NO_META:
+        printf("ERR no meta, give meta <I_mA> <Vres_mV> first\n");
+        break;
+    case BURN_START_BUSY:
+    default:
+        printf("ERR a gate is on or a burn is running, use abort first\n");
+        break;
     }
 }
 
@@ -138,6 +177,12 @@ static void cmd_status(void)
                k_pos_name[1], BURN_gate_is_on(d, 1) ? "on" : "off",
                BURN_switch_released(d) ? "released" : "stowed");
     }
+    int bd = 0, bp = 0;
+    if (BURN_running(&bd, &bp)) {
+        printf("#BURN running door=%d res=%s\n", bd + 1, k_pos_name[bp]);
+    } else {
+        printf("#BURN idle\n");
+    }
     printf("#META %s\n", BURN_meta_pending() ? "pending" : "none");
     printf("#RUN %lu\n", (unsigned long)BURN_run_count());
     printf("#UPTIME_US %llu\n", (unsigned long long)TCNT_get_time_us_64());
@@ -147,15 +192,25 @@ static void cmd_status(void)
 static void execute_line(char *line)
 {
     char *argv[CLI_MAX_ARGS];
+    char orig[CLIL_MAX_LINE];
+    memcpy(orig, line, sizeof orig);        /* split below is destructive */
     int argc = CLIL_split(line, argv, CLI_MAX_ARGS);
 
     if (argc == 0) {
         return; /* blank line: no reply */
     }
+    if (CLIL_streq(argv[0], "meta")) {
+        /* The last argument must be the whole free-text note, inner spaces kept. */
+        argc = CLIL_split(orig, argv, 4);
+        cmd_meta(argc, argv);
+        return;
+    }
     if (CLIL_streq(argv[0], "help")) {
         cmd_help();
     } else if (CLIL_streq(argv[0], "status")) {
         cmd_status();
+    } else if (CLIL_streq(argv[0], "burn")) {
+        cmd_burn(argc, argv);
     } else if (CLIL_streq(argv[0], "gate")) {
         cmd_gate(argc, argv);
     } else if (CLIL_streq(argv[0], "abort")) {
@@ -172,6 +227,7 @@ static void print_banner(void)
     printf("# burn-rig firmware (CLI skeleton), input path: %s\n",
            CLI_INPUT_WAKE_TOKEN ? "wake token" : "IRQ callback");
     printf("# type help\n");
+    printf("%s\n", RPT_HEADER);    /* CSV header: once per connection, right after the banner */
 }
 
 static void CLI_task(void *pvParameters)
