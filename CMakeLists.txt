@@ -43,7 +43,7 @@ include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
 # Project definition and language standards
 # -----------------------------------------------------------------------------
 # set the project name, languages and version
-project(pico2-freertos C CXX ASM)
+project(uhf_antenna_test C CXX ASM)
 
 # set C and C++ standard to be used
 set(CMAKE_C_STANDARD 11)

@@ -27,13 +27,13 @@ This repository is structured to be easy to build locally and easy to publish to
 Set the local Pico tooling path:
 
 ```powershell
-$env:PICO_DEV_PATH = "$env:USERPROFILE/.sdk-pico"
+$env:PICO_DEV_PATH = "$env:USERPROFILE/.pico-sdk"
 ```
 
 Set it permanently (optional):
 
 ```powershell
-[Environment]::SetEnvironmentVariable("PICO_DEV_PATH", "$env:USERPROFILE/.sdk-pico", "User")
+[Environment]::SetEnvironmentVariable("PICO_DEV_PATH", "$env:USERPROFILE/.pico-sdk", "User")
 ```
 
 If your debug profile uses J-Link, ensure this exists:
