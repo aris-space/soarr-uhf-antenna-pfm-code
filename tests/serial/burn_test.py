@@ -153,13 +153,14 @@ def main():
             check("after reboot: RUN 0, META none", st.get("run") == 0 and st.get("meta") == "none", st)
             return
 
-        # --- header exactly once after the banner (this open is a new USB connection) ---
+        # --- banner with every connection, header at most once (only the first connection after a
+        # boot gets it; header_test.py checks the exact rule with a reset) ---
         lines = read_lines(ser, 2.0)
         bi = [i for i, l in enumerate(lines) if l.startswith("# burn-rig")]
         hi = [i for i, l in enumerate(lines) if l == HEADER]
         check("banner seen after connect", len(bi) == 1, lines)
-        check("CSV header exactly once, right after the banner",
-              len(hi) == 1 and bool(bi) and hi[0] > bi[0] and all(l.startswith("#") for l in lines[bi[0]:hi[0]]), lines)
+        check("CSV header at most once, right after the banner if present",
+              len(hi) <= 1 and (not hi or (bool(bi) and hi[0] > bi[0] and all(l.startswith("#") for l in lines[bi[0]:hi[0]]))), lines)
         check("nothing but # lines and the header were printed", all(l.startswith("#") or l == HEADER for l in lines), lines)
 
         st0 = status(ser)

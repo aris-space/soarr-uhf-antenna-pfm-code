@@ -13,7 +13,7 @@
 
 #define RPT_NOTE_MAX    (128)       /* note buffer incl. NUL; a command line is shorter */
 
-/* CSV header, printed once after the banner. */
+/* CSV header, printed once per boot (after the banner of the first USB connection). */
 #define RPT_HEADER  "run,door,res,I_mA,Vres_mV,P_mW,t_cut_ms,E_mJ,outcome,note"
 
 /* What `meta` stores for the next burn. */
@@ -25,8 +25,12 @@ typedef struct {
 
 typedef enum {
     RPT_CUT,        /* switch released and stayed released */
-    RPT_ABORT       /* ended by the user (written by the abort slice) */
+    RPT_ABORT       /* ended by the user with `abort` */
 } rpt_outcome_t;
+
+/* Name of a resistor position as printed in the CSV line and by the CLI: 0 = "rear", any
+ * other value = "backup". The only place with these names (parsing them is cli_line.c). */
+const char *RPT_pos_name(int pos);
 
 double   RPT_power_mW(double I_mA, double Vres_mV);
 double   RPT_energy_mJ(double P_mW, uint64_t t_us);

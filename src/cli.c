@@ -77,8 +77,6 @@ static bool rx_next(char *c, TickType_t timeout)
 
 /* ---- commands -------------------------------------------------------------- */
 
-static const char *const k_pos_name[BURN_NUM_POSITIONS] = { "rear", "backup" };
-
 static void cmd_help(void)
 {
     printf("# commands (case-insensitive, one per line, reply ends with OK or ERR):\n");
@@ -115,12 +113,12 @@ static void cmd_gate(int argc, char *argv[])
         uint32_t ms = 0;
         gatec_result_t r = BURN_gate_off(d, p, &ms);
         if (r == GATEC_OK) {
-            printf("GATE,%d,%s,off,%lu\n", d + 1, k_pos_name[p], (unsigned long)ms);
+            printf("GATE,%d,%s,off,%lu\n", d + 1, RPT_pos_name(p), (unsigned long)ms);
             printf("OK\n");
         } else if (r == GATEC_BUSY) {
             printf("ERR a burn is running, use abort\n");
         } else {
-            printf("ERR gate %d %s was not on (pin driven off)\n", d + 1, k_pos_name[p]);
+            printf("ERR gate %d %s was not on (pin driven off)\n", d + 1, RPT_pos_name(p));
         }
     }
 }
@@ -195,7 +193,7 @@ static void cmd_abort(void)
     bool was_burn = false;
     if (BURN_abort(&d, &p, &ms, &was_burn) == GATEC_OK) {
         if (!was_burn) {        /* a burn is reported by its ABORT CSV line instead */
-            printf("GATE,%d,%s,off,%lu\n", d + 1, k_pos_name[p], (unsigned long)ms);
+            printf("GATE,%d,%s,off,%lu\n", d + 1, RPT_pos_name(p), (unsigned long)ms);
         }
         printf("OK\n");
     } else {
@@ -207,13 +205,13 @@ static void cmd_status(void)
 {
     for (int d = 0; d < BURN_NUM_DOORS; d++) {
         printf("#DOOR %d %s=%s %s=%s switch=%s\n", d + 1,
-               k_pos_name[0], BURN_gate_is_on(d, 0) ? "on" : "off",
-               k_pos_name[1], BURN_gate_is_on(d, 1) ? "on" : "off",
+               RPT_pos_name(0), BURN_gate_is_on(d, 0) ? "on" : "off",
+               RPT_pos_name(1), BURN_gate_is_on(d, 1) ? "on" : "off",
                BURN_switch_released(d) ? "released" : "stowed");
     }
     int bd = 0, bp = 0;
     if (BURN_running(&bd, &bp)) {
-        printf("#BURN running door=%d res=%s\n", bd + 1, k_pos_name[bp]);
+        printf("#BURN running door=%d res=%s\n", bd + 1, RPT_pos_name(bp));
     } else {
         printf("#BURN idle\n");
     }
@@ -261,12 +259,17 @@ static void execute_line(char *line)
 
 /* ---- task ------------------------------------------------------------------ */
 
-static void print_banner(void)
+/* The banner comes with every USB connection. The CSV header comes only with the first one
+ * after a boot (plan: "prints the # banner and the CSV header once"), so a log that spans
+ * several connections has a single header and can be pasted into a spreadsheet as is. */
+static void print_banner(bool with_header)
 {
-    printf("# burn-rig firmware (CLI skeleton), input path: %s\n",
+    printf("# burn-rig firmware, input path: %s\n",
            CLI_INPUT_WAKE_TOKEN ? "wake token" : "IRQ callback");
     printf("# type help\n");
-    printf("%s\n", RPT_HEADER);    /* CSV header: once per connection, right after the banner */
+    if (with_header) {
+        printf("%s\n", RPT_HEADER);
+    }
 }
 
 static void CLI_task(void *pvParameters)
@@ -274,6 +277,7 @@ static void CLI_task(void *pvParameters)
     (void)pvParameters;
     clil_t line;
     bool was_connected = false;
+    bool header_printed = false;    /* once per boot */
 
     CLIL_init(&line);
 
@@ -281,7 +285,8 @@ static void CLI_task(void *pvParameters)
         bool connected = stdio_usb_connected();
         if (connected && !was_connected) {
             CLIL_init(&line);
-            print_banner();
+            print_banner(!header_printed);
+            header_printed = true;
         }
         was_connected = connected;
 

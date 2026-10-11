@@ -19,6 +19,17 @@ static int g_run = 0;
         }                                                                        \
     } while (0)
 
+static void test_channel_counts_are_the_rig_layout(void)
+{
+    /* 4 doors x 2 resistors (CLAUDE.md "Hardware"). burn.c asserts at compile time that
+     * burn.h and lib/pins.h agree with these, so they cannot drift apart. */
+    CHECK(GATEC_NUM_DOORS == 4);
+    CHECK(GATEC_NUM_POSITIONS == 2);
+    int d = -1, p = -1;
+    CHECK(CLIL_parse_channel("4", "backup", &d, &p) && d == GATEC_NUM_DOORS - 1 && p == GATEC_NUM_POSITIONS - 1);
+    CHECK(!CLIL_parse_channel("5", "rear", &d, &p));        /* one past the last door */
+}
+
 static void test_parse_channel(void)
 {
     int d = -1, p = -1;
@@ -129,6 +140,7 @@ static void test_reusable_after_off(void)
 
 int main(void)
 {
+    test_channel_counts_are_the_rig_layout();
     test_parse_channel();
     test_on_then_off_reports_elapsed();
     test_elapsed_rounds_to_nearest_ms();

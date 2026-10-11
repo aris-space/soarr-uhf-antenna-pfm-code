@@ -51,6 +51,17 @@ static void test_a_running_burn_is_refused(void)
     CHECK(BSTART_check(&s) == BSTART_BUSY);
 }
 
+static void test_a_pending_abort_line_is_refused(void)
+{
+    /* The previous burn was aborted but its ABORT CSV line is not printed yet: a new burn
+     * must wait, or the line (which needs the old burn's data) would be lost. */
+    bstart_state_t s = ok_state();
+    s.abort_pending = true;
+    CHECK(BSTART_check(&s) == BSTART_BUSY);
+    s.abort_pending = false;
+    CHECK(BSTART_check(&s) == BSTART_OK);
+}
+
 static void test_switch_already_released_is_refused(void)
 {
     bstart_state_t s = ok_state();
@@ -79,6 +90,7 @@ int main(void)
     test_no_meta_is_refused();
     test_a_gate_on_is_refused();
     test_a_running_burn_is_refused();
+    test_a_pending_abort_line_is_refused();
     test_switch_already_released_is_refused();
     test_busy_is_reported_before_the_other_reasons();
     printf("%d checks, %d failed\n", g_run, g_fail);

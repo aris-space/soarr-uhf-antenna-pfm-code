@@ -17,6 +17,11 @@
 #define BURN_TASK_STACK_WORDS   (1024)
 #define BURN_TASK_PRIORITY      (tskIDLE_PRIORITY + 2)  /* above the CLI task */
 #define BURN_EVENT_QUEUE_LEN    (8)
+/* Queue slots the switch ISR never fills, so the task-side events always find room: at most
+ * one burn's START and ABORT are outstanding (a new burn is refused while an ABORT line is
+ * pending, see s_abort_pending). A bouncing switch can therefore not push an ABORT out of the
+ * queue. */
+#define BURN_EVENT_RESERVE      (2)
 #define BURN_IRQ_PRIORITY       (0x40)  /* more urgent than USB (0x80), still FromISR-safe (>= 0x10) */
 
 /* Edge direction of the switch pin that means "released" / "stowed". */
@@ -51,12 +56,21 @@ static rpt_meta_t s_meta;       /* pending meta, under s_mutex */
 static bool s_meta_valid;       /* under s_mutex */
 static uint32_t s_run_count;    /* written under s_mutex */
 static uint32_t s_last_finished_run;    /* 0 = none yet; written under s_mutex */
+/* `abort` ended a burn and the burn task has not printed its ABORT line yet. The line is
+ * built from s_run and from the START/ABORT events in s_events, so BURN_start refuses a new
+ * burn (it would overwrite s_run and reset the queue) until the task has printed the line
+ * and cleared this. Under s_mutex. */
+static bool s_abort_pending;
 
 static QueueHandle_t s_events;
 static volatile uint s_irq_pin; /* switch pin armed for the running burn, read by the ISR */
 
-_Static_assert(BURN_NUM_DOORS == PINS_NUM_DOORS, "door count mismatch");
-_Static_assert(BURN_NUM_POSITIONS == PINS_NUM_POSITIONS, "position count mismatch");
+/* The counts live in gate_ctl.h (SDK-free code) and lib/pins.h (the pin tables, sized by
+ * them). burn.h and gate_ctl.c use the gate_ctl.h definition, so these two lines make the
+ * whole firmware agree with the pin table at compile time. */
+_Static_assert(GATEC_NUM_DOORS == PINS_NUM_DOORS, "door count: gate_ctl.h vs lib/pins.h");
+_Static_assert(GATEC_NUM_POSITIONS == PINS_NUM_POSITIONS, "position count: gate_ctl.h vs lib/pins.h");
+_Static_assert(BURN_EVENT_RESERVE < BURN_EVENT_QUEUE_LEN, "event queue reserve must leave room for edges");
 
 static void led_update(void)
 {
@@ -90,9 +104,12 @@ static void irq_disarm(int door)
 static void irq_post(burn_ev_type_t type, uint64_t t_us, BaseType_t *woken)
 {
     burn_event_t ev = { type, t_us };
-    /* Queue full (a bouncing switch flooding it) drops the event; the debounce then works
-     * with the edges it has. */
-    (void)xQueueSendFromISR(s_events, &ev, woken);
+    /* Edges stop at the reserve limit (a bouncing switch flooding the queue) and are dropped;
+     * the debounce then works with the edges it has. The reserved slots stay free for the
+     * START/ABORT events from the CLI task. */
+    if (uxQueueMessagesWaitingFromISR(s_events) < BURN_EVENT_QUEUE_LEN - BURN_EVENT_RESERVE) {
+        (void)xQueueSendFromISR(s_events, &ev, woken);
+    }
 }
 
 /* GPIO interrupt on the active door's switch pin, both edges. The timestamp is the very
@@ -165,6 +182,14 @@ static void burn_print_abort(const burn_run_t *run, uint64_t t_abort_us)
     burn_mark_finished(run->run);
 }
 
+/* The ABORT line has been printed (or there was none to print): allow the next burn. */
+static void burn_abort_done(void)
+{
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    s_abort_pending = false;
+    xSemaphoreGive(s_mutex);
+}
+
 static void burn_task(void *pvParameters)
 {
     (void)pvParameters;
@@ -198,6 +223,15 @@ static void burn_task(void *pvParameters)
                 running = cur.active;
                 have_cur = true;
                 DEBO_init(&deb);
+                /* A release before the switch IRQ was armed (BURN_start reads the switch for
+                 * its refusal rule, then arms) leaves no edge. The IRQ is armed and t0 taken
+                 * by now, so look at the pin once more: still released = the cut happened
+                 * before the burn could see it, count it from here (t_cut >= t0). A release
+                 * after the arm is also queued as an edge behind this START, which the
+                 * debounce takes as a repeat. */
+                if (running && BURN_switch_released(cur.door)) {
+                    (void)DEBO_edge(&deb, true, TCNT_get_time_us_64(), &t_cut);
+                }
                 break;
             case EV_RELEASED:
             case EV_STOWED:
@@ -210,6 +244,7 @@ static void burn_task(void *pvParameters)
                     burn_print_abort(&cur, ev.t_us);
                     have_cur = false;
                 }
+                burn_abort_done();      /* the line is out: a new burn may start */
                 running = false;
                 DEBO_init(&deb);
                 break;
@@ -254,6 +289,7 @@ void BURN_init(void)
     GATEC_init(&s_gate);
     memset(&s_run, 0, sizeof s_run);
     s_meta_valid = false;
+    s_abort_pending = false;
     s_mutex = xSemaphoreCreateMutex();
     configASSERT(s_mutex != NULL);
     s_events = xQueueCreate(BURN_EVENT_QUEUE_LEN, sizeof(burn_event_t));
@@ -285,8 +321,12 @@ gatec_result_t BURN_gate_on(int door, int pos)
     if (s_run.active || GATEC_is_on(&s_gate) || BURN_any_gate_on()) {
         r = GATEC_BUSY;
     } else {
-        BURN_gate_set(door, pos, true);
-        r = GATEC_on(&s_gate, door, pos, TCNT_get_time_us_64()); /* t0 right after the write */
+        /* Nothing between the gate write and t0 (CLAUDE.md "Timing"): the LED update reads
+         * all eight gate pins back, so it comes after. */
+        gpio_put(PINS_GATE[door][pos], PINS_GATE_ON_LEVEL);
+        uint64_t t0_us = TCNT_get_time_us_64();
+        led_update();
+        r = GATEC_on(&s_gate, door, pos, t0_us);
     }
     xSemaphoreGive(s_mutex);
     return r;
@@ -318,10 +358,12 @@ gatec_result_t BURN_abort(int *door, int *pos, uint32_t *elapsed_ms, bool *was_b
     bool burn = s_run.active;
     if (burn) {
         /* A running burn ends here: the gate is already off, the burn task only prints the
-         * ABORT line (s_run keeps door/pos/t0/meta). Edge events still queued are moot, so a
-         * full queue is cleared to make sure the abort gets through. */
+         * ABORT line (s_run keeps door/pos/t0/meta). The ISR leaves BURN_EVENT_RESERVE slots
+         * free, so this send finds room; the reset below is a last resort that should never
+         * run (it would also drop an ABORT or START still waiting in the queue). */
         irq_disarm(s_run.door);
         s_run.active = false;
+        s_abort_pending = true;         /* cleared by the burn task once the line is printed */
         burn_event_t ev = { EV_ABORT, t_abort_us };
         if (xQueueSend(s_events, &ev, 0) != pdTRUE) {
             xQueueReset(s_events);
@@ -356,6 +398,7 @@ burn_start_t BURN_start(int door, int pos)
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     const bstart_state_t st = {
         .burn_active     = s_run.active,
+        .abort_pending   = s_abort_pending,
         .gate_on         = GATEC_is_on(&s_gate) || BURN_any_gate_on(),
         .meta_valid      = s_meta_valid,
         .switch_released = BURN_switch_released(door),
@@ -379,7 +422,10 @@ burn_start_t BURN_start(int door, int pos)
 
         /* Everything that can be done before the gate goes on is done now: START is
          * queued first, so the burn task sees it before any edge. It blocks on s_mutex
-         * until we are done. */
+         * until we are done.
+         * Dropping what is left in the queue is safe here: s_abort_pending is false, so no
+         * ABORT (and, as the previous START was handled before its burn could end, no START)
+         * is waiting in it; only stale edges of the previous burn are. */
         xQueueReset(s_events);
         burn_event_t ev = { EV_START, 0 };
         (void)xQueueSend(s_events, &ev, 0);

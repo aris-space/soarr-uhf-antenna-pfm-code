@@ -10,6 +10,7 @@
 
 typedef struct {
     bool burn_active;       /* a burn is running */
+    bool abort_pending;     /* the last burn was aborted, its ABORT line is not printed yet */
     bool gate_on;           /* any gate is on (raw gate, or read back from the pins) */
     bool meta_valid;        /* a meta is waiting for this burn */
     bool switch_released;   /* the door's control switch already reads released */
@@ -17,7 +18,7 @@ typedef struct {
 
 typedef enum {
     BSTART_OK,
-    BSTART_BUSY,                /* a gate is on or a burn is running */
+    BSTART_BUSY,                /* a gate is on, a burn is running or an ABORT line is pending */
     BSTART_NO_META,             /* no meta given */
     BSTART_SWITCH_RELEASED      /* the burn would end at once */
 } bstart_result_t;
