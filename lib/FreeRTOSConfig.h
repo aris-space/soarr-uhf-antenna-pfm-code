@@ -42,8 +42,8 @@
 #define configAPPLICATION_ALLOCATED_HEAP        0
 
 /* Hook function related definitions. */
-#define configCHECK_FOR_STACK_OVERFLOW          0
-#define configUSE_MALLOC_FAILED_HOOK            0
+#define configCHECK_FOR_STACK_OVERFLOW          2
+#define configUSE_MALLOC_FAILED_HOOK            1
 #define configUSE_DAEMON_TASK_STARTUP_HOOK      0
 
 /* Run time and task stats gathering related definitions. */
@@ -106,8 +106,10 @@
 #endif
 
 #include <assert.h>
-/* Define to trap errors during development. */
-#define configASSERT(x)                         assert(x)
+/* Define to trap errors during development. Gates are driven off BEFORE the assert
+ * prints and halts (see docs/plans/2026-10-11-burn-rig-firmware.md, "Safety order"). */
+void BURN_all_off(void);
+#define configASSERT(x)                         do { if (!(x)) { BURN_all_off(); assert(x); } } while (0)
 
 /* Set the following definitions to 1 to include the API function, or zero
 to exclude the API function. */
