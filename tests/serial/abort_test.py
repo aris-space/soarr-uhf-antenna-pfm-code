@@ -166,6 +166,9 @@ def main():
         lines = read_lines(ser, 0.5)
         check("no second CSV line later", not any(CSV_RE.match(l) for l in lines), lines)
 
+        r = send(ser, "deploy ok")
+        check("deploy ok after an aborted burn -> DEPLOY,<run>,ok, then OK", r == ["DEPLOY,%d,ok," % (run0 + 1), "OK"], r)
+
         # --- abort again: nothing running -----------------------------------------------------
         r = send(ser, "abort", 3.0, extra=0.5)
         check("abort with nothing running -> ERR, no CSV", r[-1].startswith("ERR") and not any(CSV_RE.match(l) for l in r), r)

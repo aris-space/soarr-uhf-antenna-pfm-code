@@ -49,6 +49,7 @@ static burn_run_t s_run;        /* under s_mutex */
 static rpt_meta_t s_meta;       /* pending meta, under s_mutex */
 static bool s_meta_valid;       /* under s_mutex */
 static uint32_t s_run_count;    /* written under s_mutex */
+static uint32_t s_last_finished_run;    /* 0 = none yet; written under s_mutex */
 
 static QueueHandle_t s_events;
 static volatile uint s_irq_pin; /* switch pin armed for the running burn, read by the ISR */
@@ -119,6 +120,15 @@ static void switch_irq(uint gpio, uint32_t mask)
 
 /* ---- burn task ------------------------------------------------------------- */
 
+/* Record that burn `run` has finished and its CSV line is printed (CUT here, ABORT from
+ * the abort path). Feeds BURN_last_finished_run() for `deploy`. */
+static void burn_mark_finished(uint32_t run)
+{
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    s_last_finished_run = run;
+    xSemaphoreGive(s_mutex);
+}
+
 /* A cut is confirmed: gate off first, then everything else. t_cut_us is the timestamp of
  * the first release edge. */
 static bool burn_finish_cut(const burn_run_t *run, uint64_t t_cut_us)
@@ -139,6 +149,7 @@ static bool burn_finish_cut(const burn_run_t *run, uint64_t t_cut_us)
     char line[RPT_NOTE_MAX + 96];
     RPT_format_line(line, sizeof line, run->run, run->door, run->pos, &run->meta, t_us, RPT_CUT);
     printf("%s\n", line);
+    burn_mark_finished(run->run);       /* after the print: `deploy` then always has a line to refer to */
     return true;
 }
 
@@ -150,6 +161,7 @@ static void burn_print_abort(const burn_run_t *run, uint64_t t_abort_us)
     char line[RPT_NOTE_MAX + 96];
     RPT_format_line(line, sizeof line, run->run, run->door, run->pos, &run->meta, t_us, RPT_ABORT);
     printf("%s\n", line);
+    burn_mark_finished(run->run);
 }
 
 static void burn_task(void *pvParameters)
@@ -416,6 +428,14 @@ bool BURN_switch_released(int door)
 uint32_t BURN_run_count(void)
 {
     return s_run_count;
+}
+
+uint32_t BURN_last_finished_run(void)
+{
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    uint32_t r = s_last_finished_run;
+    xSemaphoreGive(s_mutex);
+    return r;
 }
 
 bool BURN_meta_pending(void)
