@@ -38,8 +38,11 @@ gatec_result_t BURN_gate_off(int door, int pos, uint32_t *elapsed_ms);
 
 /* The `abort` command: drive every gate off. If a raw gate or a burn was on, GATEC_OK and
  * its channel and elapsed time are returned; if nothing was running, GATEC_NOT_ON.
- * A running burn is ended silently (no CSV line yet): the ABORT slice extends this. */
-gatec_result_t BURN_abort(int *door, int *pos, uint32_t *elapsed_ms);
+ * *was_burn (may be NULL) tells whether a burn was ended. A burn ends with the gate off
+ * (done here, in the caller's task, under the mutex) and then the burn task prints one CSV
+ * line with outcome ABORT and t_cut_ms = t0 to the abort; the caller then prints only OK,
+ * no GATE line. The meta of the burn was consumed at its start. */
+gatec_result_t BURN_abort(int *door, int *pos, uint32_t *elapsed_ms, bool *was_burn);
 
 /* True if the gate's output pin currently drives the on level (read back from the pin). */
 bool BURN_gate_is_on(int door, int pos);
