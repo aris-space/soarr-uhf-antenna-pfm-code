@@ -9,6 +9,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* The rig layout: 4 doors x 2 resistors. This is the one definition of the counts for all
+ * SDK-free code; burn.h aliases it, and burn.c asserts at compile time that lib/pins.h (the
+ * pin tables) has the same sizes. */
+#define GATEC_NUM_DOORS      (4)
+#define GATEC_NUM_POSITIONS  (2)    /* 0 = rear, 1 = backup */
+
 typedef enum {
     GATEC_OK,
     GATEC_BUSY,         /* a gate is already on */

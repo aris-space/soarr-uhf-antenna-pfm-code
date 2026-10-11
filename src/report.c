@@ -5,7 +5,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *const k_pos_name[2] = { "rear", "backup" };
+const char *RPT_pos_name(int pos)
+{
+    return pos ? "backup" : "rear";
+}
 
 double RPT_power_mW(double I_mA, double Vres_mV)
 {
@@ -50,7 +53,7 @@ size_t RPT_format_line(char *buf, size_t size, uint32_t run, int door, int pos,
     double p = RPT_power_mW(meta->I_mA, meta->Vres_mV);
     double e = RPT_energy_mJ(p, t_us);
     int n = snprintf(buf, size, "%lu,%d,%s,%s,%s,%.1f,%lu,%.1f,%s,\"%s\"",
-                     (unsigned long)run, door + 1, k_pos_name[pos ? 1 : 0],
+                     (unsigned long)run, door + 1, RPT_pos_name(pos),
                      i_txt, v_txt, p,
                      (unsigned long)RPT_ms_from_us(t_us), e,
                      outcome == RPT_CUT ? "CUT" : "ABORT", meta->note);

@@ -1,8 +1,5 @@
 #include "gate_ctl.h"
 
-#define GATEC_DOORS      (4)
-#define GATEC_POSITIONS  (2)
-
 static uint32_t elapsed_ms(const gatec_t *g, uint64_t now_us)
 {
     uint64_t us = now_us >= g->t0_us ? now_us - g->t0_us : 0;
@@ -24,7 +21,7 @@ bool GATEC_is_on(const gatec_t *g)
 
 gatec_result_t GATEC_on(gatec_t *g, int door, int pos, uint64_t now_us)
 {
-    if (door < 0 || door >= GATEC_DOORS || pos < 0 || pos >= GATEC_POSITIONS) {
+    if (door < 0 || door >= GATEC_NUM_DOORS || pos < 0 || pos >= GATEC_NUM_POSITIONS) {
         return GATEC_BAD_CHANNEL;
     }
     if (g->on) {
@@ -39,7 +36,7 @@ gatec_result_t GATEC_on(gatec_t *g, int door, int pos, uint64_t now_us)
 
 gatec_result_t GATEC_off(gatec_t *g, int door, int pos, uint64_t now_us, uint32_t *ms)
 {
-    if (door < 0 || door >= GATEC_DOORS || pos < 0 || pos >= GATEC_POSITIONS) {
+    if (door < 0 || door >= GATEC_NUM_DOORS || pos < 0 || pos >= GATEC_NUM_POSITIONS) {
         return GATEC_BAD_CHANNEL;
     }
     if (!g->on || g->door != door || g->pos != pos) {

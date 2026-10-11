@@ -57,6 +57,13 @@ static void test_ms_rounds_to_nearest(void)
     CHECK(RPT_ms_from_us(12345678) == 12346);
 }
 
+static void test_position_names(void)
+{
+    /* The one place with the position names: the CLI and the CSV line both use it. */
+    CHECK(strcmp(RPT_pos_name(0), "rear") == 0);
+    CHECK(strcmp(RPT_pos_name(1), "backup") == 0);
+}
+
 static void test_header_is_the_spec_header(void)
 {
     CHECK(strcmp(RPT_HEADER, "run,door,res,I_mA,Vres_mV,P_mW,t_cut_ms,E_mJ,outcome,note") == 0);
@@ -190,6 +197,7 @@ int main(void)
     test_power_levels_of_the_test_plan();
     test_energy_uses_the_microsecond_time();
     test_ms_rounds_to_nearest();
+    test_position_names();
     test_header_is_the_spec_header();
     test_cut_line();
     test_door_is_printed_one_based_and_rear_name();

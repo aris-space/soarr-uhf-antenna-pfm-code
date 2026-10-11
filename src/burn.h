@@ -6,8 +6,8 @@
 #include "gate_ctl.h"
 #include "report.h"
 
-#define BURN_NUM_DOORS      (4)
-#define BURN_NUM_POSITIONS  (2)     /* 0 = rear, 1 = backup */
+#define BURN_NUM_DOORS      GATEC_NUM_DOORS         /* defined once in gate_ctl.h */
+#define BURN_NUM_POSITIONS  GATEC_NUM_POSITIONS     /* 0 = rear, 1 = backup */
 
 /* Set up gate, switch and LED pins. Drives every gate to the off level first. Call before
  * USB init and before the scheduler starts. */
