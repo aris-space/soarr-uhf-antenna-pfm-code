@@ -82,7 +82,52 @@ static void cmd_help(void)
     printf("# commands (case-insensitive, one per line, reply ends with OK or ERR):\n");
     printf("# help     list commands\n");
     printf("# status   gates, switches, pending meta, run counter\n");
+    printf("# gate <door 1-4> <rear|backup> <on|off>   raw gate, no auto-off, no switch watching\n");
+    printf("# abort    gate off at once (prints GATE line if a raw gate was on)\n");
     printf("OK\n");
+}
+
+/* gate <door 1-4> <rear|backup> <on|off> */
+static void cmd_gate(int argc, char *argv[])
+{
+    int d, p;
+    bool on;
+    if (argc != 4 || !CLIL_parse_channel(argv[1], argv[2], &d, &p) ||
+        !(CLIL_streq(argv[3], "on") || CLIL_streq(argv[3], "off"))) {
+        printf("ERR usage: gate <door 1-4> <rear|backup> <on|off>\n");
+        return;
+    }
+    on = CLIL_streq(argv[3], "on");
+
+    if (on) {
+        gatec_result_t r = BURN_gate_on(d, p);
+        if (r == GATEC_OK) {
+            printf("OK\n");
+        } else {
+            printf("ERR a gate is already on, use abort first\n");
+        }
+    } else {
+        uint32_t ms = 0;
+        gatec_result_t r = BURN_gate_off(d, p, &ms);
+        if (r == GATEC_OK) {
+            printf("GATE,%d,%s,off,%lu\n", d + 1, k_pos_name[p], (unsigned long)ms);
+            printf("OK\n");
+        } else {
+            printf("ERR gate %d %s was not on (pin driven off)\n", d + 1, k_pos_name[p]);
+        }
+    }
+}
+
+static void cmd_abort(void)
+{
+    int d = 0, p = 0;
+    uint32_t ms = 0;
+    if (BURN_abort(&d, &p, &ms) == GATEC_OK) {
+        printf("GATE,%d,%s,off,%lu\n", d + 1, k_pos_name[p], (unsigned long)ms);
+        printf("OK\n");
+    } else {
+        printf("ERR nothing running\n");
+    }
 }
 
 static void cmd_status(void)
@@ -111,6 +156,10 @@ static void execute_line(char *line)
         cmd_help();
     } else if (CLIL_streq(argv[0], "status")) {
         cmd_status();
+    } else if (CLIL_streq(argv[0], "gate")) {
+        cmd_gate(argc, argv);
+    } else if (CLIL_streq(argv[0], "abort")) {
+        cmd_abort();
     } else {
         printf("ERR unknown command, try help\n");
     }
