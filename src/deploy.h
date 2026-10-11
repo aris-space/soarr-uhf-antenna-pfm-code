@@ -11,12 +11,9 @@
 #include <stdint.h>
 
 /* Write one DEPLOY line (no newline) into buf. The note must already be sanitised
- * (DEP_sanitise_note). Returns the length; the result is always NUL-terminated and
- * truncated if buf is too small. */
+ * (RPT_sanitise_note in report.h, the one note rule shared with the burn note). Returns
+ * the length; the result is always NUL-terminated and truncated if buf is too small. */
 size_t DEP_format_line(char *buf, size_t size, uint32_t run, bool ok, const char *note);
-
-/* Make a free-text note safe for the CSV-style log, in place: ',' -> ';', '"' -> '\''. */
-void   DEP_sanitise_note(char *note);
 
 #endif /*DEPLOY_H*/
 // clang-format on

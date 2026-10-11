@@ -61,6 +61,20 @@ size_t RPT_format_line(char *buf, size_t size, uint32_t run, int door, int pos,
     return (size_t)n < size ? (size_t)n : size - 1;
 }
 
+size_t RPT_sanitise_note(char *dst, size_t size, const char *src)
+{
+    if (size == 0) {
+        return 0;
+    }
+    size_t n = 0;
+    for (; src != NULL && src[n] != '\0' && n < size - 1; n++) {
+        char c = src[n];
+        dst[n] = c == ',' ? ';' : (c == '"' ? '\'' : c);
+    }
+    dst[n] = '\0';
+    return n;
+}
+
 bool RPT_parse_number(const char *s, double *out)
 {
     if (s == NULL || *s == '\0') {

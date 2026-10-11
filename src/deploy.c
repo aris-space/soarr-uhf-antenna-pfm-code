@@ -15,14 +15,3 @@ size_t DEP_format_line(char *buf, size_t size, uint32_t run, bool ok, const char
     }
     return (size_t)n < size ? (size_t)n : size - 1;
 }
-
-void DEP_sanitise_note(char *note)
-{
-    for (; *note != '\0'; note++) {
-        if (*note == ',') {
-            *note = ';';
-        } else if (*note == '"') {
-            *note = '\'';
-        }
-    }
-}

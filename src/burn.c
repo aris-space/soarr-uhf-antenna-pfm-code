@@ -10,6 +10,7 @@
 #include "queue.h"
 #include "semphr.h"
 #include "debounce.h"
+#include "start_rules.h"
 #include "pins.h"
 #include "tickCount.h"
 
@@ -341,8 +342,7 @@ void BURN_meta_set(double I_mA, double Vres_mV, const char *note)
     xSemaphoreTake(s_mutex, portMAX_DELAY);
     s_meta.I_mA = I_mA;
     s_meta.Vres_mV = Vres_mV;
-    strncpy(s_meta.note, note ? note : "", RPT_NOTE_MAX - 1);
-    s_meta.note[RPT_NOTE_MAX - 1] = '\0';
+    (void)RPT_sanitise_note(s_meta.note, sizeof s_meta.note, note);
     s_meta_valid = true;
     xSemaphoreGive(s_mutex);
 }
@@ -354,12 +354,21 @@ burn_start_t BURN_start(int door, int pos)
     }
     burn_start_t r = BURN_START_OK;
     xSemaphoreTake(s_mutex, portMAX_DELAY);
-    if (s_run.active || GATEC_is_on(&s_gate) || BURN_any_gate_on()) {
+    const bstart_state_t st = {
+        .burn_active     = s_run.active,
+        .gate_on         = GATEC_is_on(&s_gate) || BURN_any_gate_on(),
+        .meta_valid      = s_meta_valid,
+        .switch_released = BURN_switch_released(door),
+    };
+    bstart_result_t rule = BSTART_check(&st);
+    if (rule == BSTART_BUSY) {
         r = BURN_START_BUSY;
-    } else if (!s_meta_valid) {
+    } else if (rule == BSTART_NO_META) {
         r = BURN_START_NO_META;
+    } else if (rule == BSTART_SWITCH_RELEASED) {
+        r = BURN_START_SWITCH_RELEASED;
     } else {
-        /* Refusal rules of the next slice (e.g. switch already released) go here. */
+        /* All refusal rules passed: from here on the meta is consumed and the run counted. */
         s_run.door = door;
         s_run.pos = pos;
         s_run.meta = s_meta;

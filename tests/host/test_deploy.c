@@ -1,11 +1,13 @@
 /* Host-side tests for the deploy line (src/deploy.c).
- * Seams under test: DEP_format_line (the DEPLOY,<run>,<ok|fail>,<note> line) and
- * DEP_sanitise_note (the note rule shared with the burn note: commas -> semicolons,
- * double quotes -> single quotes). Expected strings are worked by hand from the spec in
+ * Seam under test: DEP_format_line (the DEPLOY,<run>,<ok|fail>,<note> line). The note
+ * rule (commas -> semicolons, double quotes -> single quotes) is RPT_sanitise_note, shared
+ * with the burn note and tested in test_report.c; the deploy-line cases below use it.
+ * Expected strings are worked by hand from the spec in
  * CLAUDE.md / issue #6. No SDK, no FreeRTOS. Build and run: tests/host/run.sh */
 #include <stdio.h>
 #include <string.h>
 #include "deploy.h"
+#include "report.h"
 
 static int g_fail = 0;
 static int g_run = 0;
@@ -48,19 +50,19 @@ static void test_line_has_no_newline_and_never_overflows(void)
 
 static void test_sanitise_commas_and_quotes(void)
 {
-    char s[64];
+    char s[64], out[64];
     strcpy(s, "some, note");
-    DEP_sanitise_note(s);
-    CHECK(strcmp(s, "some; note") == 0);
+    RPT_sanitise_note(out, sizeof out, s);
+    CHECK(strcmp(out, "some; note") == 0);
     strcpy(s, "he said \"ok\", twice");
-    DEP_sanitise_note(s);
-    CHECK(strcmp(s, "he said 'ok'; twice") == 0);
+    RPT_sanitise_note(out, sizeof out, s);
+    CHECK(strcmp(out, "he said 'ok'; twice") == 0);
     strcpy(s, "plain note 21C");
-    DEP_sanitise_note(s);
-    CHECK(strcmp(s, "plain note 21C") == 0);
+    RPT_sanitise_note(out, sizeof out, s);
+    CHECK(strcmp(out, "plain note 21C") == 0);
     strcpy(s, "");
-    DEP_sanitise_note(s);
-    CHECK(strcmp(s, "") == 0);
+    RPT_sanitise_note(out, sizeof out, s);
+    CHECK(strcmp(out, "") == 0);
 }
 
 int main(void)

@@ -156,9 +156,7 @@ static void cmd_deploy(int argc, char *argv[])
         return;
     }
     char note[CLIL_MAX_LINE];
-    strncpy(note, argc >= 3 ? argv[2] : "", sizeof note - 1);
-    note[sizeof note - 1] = '\0';
-    DEP_sanitise_note(note);
+    (void)RPT_sanitise_note(note, sizeof note, argc >= 3 ? argv[2] : "");
     char line[CLIL_MAX_LINE + 32];
     DEP_format_line(line, sizeof line, run, ok, note);
     printf("%s\n", line);
@@ -179,6 +177,9 @@ static void cmd_burn(int argc, char *argv[])
         break;
     case BURN_START_NO_META:
         printf("ERR no meta, give meta <I_mA> <Vres_mV> first\n");
+        break;
+    case BURN_START_SWITCH_RELEASED:
+        printf("ERR door %d switch already reads released, nothing to burn\n", d + 1);
         break;
     case BURN_START_BUSY:
     default:
