@@ -14,3 +14,5 @@ gcc $CFLAGS -o ../../build/host_test_report test_report.c ../../src/report.c -lm
 ../../build/host_test_report
 gcc $CFLAGS -o ../../build/host_test_start_rules test_start_rules.c ../../src/start_rules.c
 ../../build/host_test_start_rules
+gcc $CFLAGS -o ../../build/host_test_deploy test_deploy.c ../../src/deploy.c ../../src/report.c -lm
+../../build/host_test_deploy

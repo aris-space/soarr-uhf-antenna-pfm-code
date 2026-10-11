@@ -78,6 +78,10 @@ bool BURN_running(int *door, int *pos);
 /* Burns started since boot. */
 uint32_t BURN_run_count(void);
 
+/* Run number of the last burn that has finished (CUT or ABORT, its CSV line printed), or
+ * 0 if none has since boot. `deploy` logs against this run. */
+uint32_t BURN_last_finished_run(void);
+
 /* True if a meta is waiting for the next burn. */
 bool BURN_meta_pending(void);
 
