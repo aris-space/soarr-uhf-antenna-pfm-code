@@ -12,3 +12,5 @@ gcc $CFLAGS -o ../../build/host_test_debounce test_debounce.c ../../src/debounce
 ../../build/host_test_debounce
 gcc $CFLAGS -o ../../build/host_test_report test_report.c ../../src/report.c -lm
 ../../build/host_test_report
+gcc $CFLAGS -o ../../build/host_test_deploy test_deploy.c ../../src/deploy.c
+../../build/host_test_deploy
