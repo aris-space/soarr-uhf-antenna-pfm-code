@@ -37,17 +37,3 @@ debo_result_t DEBO_edge(debo_t *d, bool released, uint64_t t_us, uint64_t *t_cut
     }
     return DEBO_NONE;
 }
-
-uint64_t DEBO_remaining_us(const debo_t *d, uint64_t now_us)
-{
-    if (!d->pending) {
-        return DEBO_IDLE;
-    }
-    if (expired(d, now_us)) {
-        return 0;
-    }
-    if (now_us < d->t_first_us) {
-        return DEBO_WINDOW_US;
-    }
-    return DEBO_WINDOW_US - (now_us - d->t_first_us);
-}

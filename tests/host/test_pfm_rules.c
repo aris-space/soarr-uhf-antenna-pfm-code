@@ -111,9 +111,13 @@ static void test_driven_groups_and_output_values(void)
 
 static void test_raw_write_check(void)
 {
+    /* Polarity: fine when idle, refused while a group or burn is on. */
+    CHECK(PFMR_check_raw_write(PFMR_REG_POLARITY, 0x0F, 0, 0, 0, false) == PFMR_RAW_OK);
+    CHECK(PFMR_check_raw_write(PFMR_REG_POLARITY, 0x0F, 0, 0, 0, true) == PFMR_RAW_BUSY);
+    CHECK(PFMR_check_raw_write(PFMR_REG_POLARITY, 0x00, 0, 0, 0, true) == PFMR_RAW_BUSY);
     /* Other registers are never checked. */
-    CHECK(PFMR_check_raw_write(PFMR_REG_POLARITY, 0xFF, 0xCF, 0xCF, PFMR_MASK_BOTH, true) == PFMR_RAW_OK);
-    CHECK(PFMR_check_raw_write(PFMR_REG_INPUT, 0x00, 0xFF, 0xCF, 0, false) == PFMR_RAW_OK);
+    CHECK(PFMR_check_raw_write(PFMR_REG_INPUT, 0x00, 0xFF, 0xCF, 0, true) == PFMR_RAW_OK);
+    CHECK(PFMR_check_raw_write(0x07, 0x00, 0xFF, 0xCF, PFMR_MASK_BOTH, true) == PFMR_RAW_OK);
     /* Configure and switch one group: fine. */
     CHECK(PFMR_check_raw_write(PFMR_REG_CONFIG, 0xCF, 0xFF, 0xFF, 0, false) == PFMR_RAW_OK);
     CHECK(PFMR_check_raw_write(PFMR_REG_OUTPUT, 0xEF, 0xFF, 0xCF, 0, false) == PFMR_RAW_OK);

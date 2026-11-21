@@ -1,0 +1,3 @@
+# Text files are stored and checked out with LF (the repo already holds LF only);
+# git detects binary files itself.
+* text=auto eol=lf

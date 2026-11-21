@@ -1,6 +1,6 @@
 # Plan: pre-flight model (PFM) firmware
 
-Status: **approved 2026-11-21**. Board spec: `uhf_antenna_thesis/docs/docmost/05-release-circuit.md` ("Firmware interface"). Decisions below come from the 2026-11-21 design session.
+Status: **implemented 2026-11-21 (slices 1–4), not yet tested on the board** (see `docs/bench-checklist.md`). Board spec: `uhf_antenna_thesis/docs/docmost/05-release-circuit.md` ("Firmware interface"). Decisions below come from the 2026-11-21 design session.
 
 ## Decisions
 
@@ -93,3 +93,10 @@ No build, flash or commit unless asked.
 - Physical Pico pin numbers for GP16–19 `[UNVERIFIED]` against the Pico 2 datasheet.
 - RP2350 pad reset state (pull-down) `[UNVERIFIED]`.
 - Fault-hook I2C write: decided in this plan, confirm.
+
+## Implementation notes (decided while implementing)
+- `status` and `status <exp>` never write: they show an unconfigured expander as it is.
+- While a `group` or `burn` is on, raw writes to 0x01, 0x02 (polarity) and 0x03 are refused, also ones that would only turn a gate off (`abort` does that).
+- In the both-groups check, an expander that does not answer counts as off (so a board can be brought up with one expander missing).
+- `abort` always replies `OK` and always switches everything off, also when nothing was on (a raw write may have left a gate on).
+- `DEBO_remaining_us()` was removed with the rig's event queue; the debounce is fed from the polls.

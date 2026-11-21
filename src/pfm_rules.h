@@ -121,17 +121,19 @@ bool PFMR_doors_all_done(const pfmr_doors_t *s);
 typedef enum {
     PFMR_RAW_OK,
     PFMR_RAW_BOTH_GROUPS,   /* would turn on both groups, counting the other paths */
-    PFMR_RAW_BUSY           /* a gate register write while a group or burn is on */
+    PFMR_RAW_BUSY           /* a gate or polarity register write while a group or burn is on */
 } pfmr_raw_t;
 
 /* May a raw write of val to reg of one expander go out?
- *   cur_output, cur_config: that expander's registers read just before.
+ *   cur_output, cur_config: that expander's registers read just before (only used for
+ *                 0x01/0x03).
  *   other_groups: groups seen on over the other paths (GPIO lines, the other expander's
  *                 input bits 4-5).
  *   action_active: a `group` or `burn` is on.
- * Only the output (0x01) and configuration (0x03) registers are checked; any other register
- * is always OK. While an action is active every write to 0x01/0x03 is refused, also one that
- * would only turn a gate off (that is `abort`'s job). */
+ * Output (0x01) and configuration (0x03): never both groups; while an action is active every
+ * write is refused, also one that would only turn a gate off (that is `abort`'s job).
+ * Polarity (0x02): refused while an action is active (it would invert the door readback of a
+ * burn). Any other register is always OK. */
 pfmr_raw_t PFMR_check_raw_write(uint8_t reg, uint8_t val, uint8_t cur_output, uint8_t cur_config,
                                 unsigned other_groups, bool action_active);
 

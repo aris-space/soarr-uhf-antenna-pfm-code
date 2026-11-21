@@ -194,6 +194,12 @@ static void cmd_i2c(int argc, char *argv[])
         return;
     }
 
+    /* Polarity of an expander: not while a group or burn is on (it would invert the doors). */
+    if (exp >= 0 && reg == PFMR_REG_POLARITY &&
+        PFMR_check_raw_write(reg, val, 0, 0, 0, PFMB_action_active()) != PFMR_RAW_OK) {
+        printf("ERR a group or burn is on, use abort first\n");
+        return;
+    }
     /* Writes to the gate registers of an expander: never both groups, counting every path. */
     unsigned after = 0;
     if (exp >= 0 && (reg == PFMR_REG_OUTPUT || reg == PFMR_REG_CONFIG)) {

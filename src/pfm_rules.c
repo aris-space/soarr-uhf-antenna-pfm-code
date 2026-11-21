@@ -277,6 +277,9 @@ bool PFMR_doors_all_done(const pfmr_doors_t *s)
 pfmr_raw_t PFMR_check_raw_write(uint8_t reg, uint8_t val, uint8_t cur_output, uint8_t cur_config,
                                 unsigned other_groups, bool action_active)
 {
+    if (reg == PFMR_REG_POLARITY) {     /* would change the door readback of a running burn */
+        return action_active ? PFMR_RAW_BUSY : PFMR_RAW_OK;
+    }
     if (reg != PFMR_REG_OUTPUT && reg != PFMR_REG_CONFIG) {
         return PFMR_RAW_OK;
     }

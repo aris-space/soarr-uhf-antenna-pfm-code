@@ -43,7 +43,7 @@ Registers: 0x00 input (read only), 0x01 output (default 0xFF), 0x02 polarity (0x
 
 ## Safety rules
 
-- **Never both groups on, across any combination of paths** (expA, expB, GPIO). Before anything that can turn a group on, check the logic state and the pin levels the firmware can see (GP18/19, input bits 4–5 of every expander that answers). Raw `i2c` writes to 0x01 and 0x03 go through the same check on the effective gate state (a gate is on when its pin is an output and low). No override.
+- **Never both groups on, across any combination of paths** (expA, expB, GPIO). Before anything that can turn a group on, check the logic state and the pin levels the firmware can see (GP18/19, input bits 4–5 of every expander that answers). Raw `i2c` writes to 0x01 and 0x03 go through the same check on the effective gate state (a gate is on when its pin is an output and low). While a group or burn is on, raw writes to 0x01, 0x02 (polarity, it would invert the door readback) and 0x03 are refused. No override.
 - Only one group action at a time: a second `group on` or `burn` is refused.
 - Boot, every error path and every fault hook: GP18/19 low, then output 0xFF to both expanders.
 - Gate off before any `printf`.
