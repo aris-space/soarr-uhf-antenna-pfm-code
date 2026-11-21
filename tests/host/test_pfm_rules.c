@@ -156,8 +156,95 @@ static void test_group_on_check(void)
     CHECK(PFMR_check_group_on(false, PFMR_MASK_BOTH) == PFMR_ON_GROUP_SEEN);
 }
 
+static void test_burn_start_check(void)
+{
+    /* 0xFF: all doors stowed, gates off. */
+    CHECK(PFMR_check_burn_start(false, false, true, 0, 0xFF) == PFMR_BURN_OK);
+    /* One door stowed is enough (the others are not under test). */
+    CHECK(PFMR_check_burn_start(false, false, true, 0, 0xF4) == PFMR_BURN_OK);
+    CHECK(PFMR_check_burn_start(false, false, true, 0, 0xF0) == PFMR_BURN_ALL_RELEASED);
+    CHECK(PFMR_check_burn_start(false, false, false, 0, 0xFF) == PFMR_BURN_NO_META);
+    CHECK(PFMR_check_burn_start(false, true, true, 0, 0xFF) == PFMR_BURN_BUSY);
+    CHECK(PFMR_check_burn_start(true, false, true, 0, 0xFF) == PFMR_BURN_LOCKED);
+    CHECK(PFMR_check_burn_start(false, false, true, PFMR_MASK_BACKUP, 0xFF) == PFMR_BURN_GROUP_SEEN);
+    /* Order: lock, busy, meta, group seen, all released. */
+    CHECK(PFMR_check_burn_start(true, true, false, PFMR_MASK_BOTH, 0xF0) == PFMR_BURN_LOCKED);
+    CHECK(PFMR_check_burn_start(false, true, false, PFMR_MASK_BOTH, 0xF0) == PFMR_BURN_BUSY);
+    CHECK(PFMR_check_burn_start(false, false, false, PFMR_MASK_BOTH, 0xF0) == PFMR_BURN_NO_META);
+    CHECK(PFMR_check_burn_start(false, false, true, PFMR_MASK_BOTH, 0xF0) == PFMR_BURN_GROUP_SEEN);
+}
+
+/* Feed the same input every 2 ms from t_from to t_to (inclusive). */
+static bool feed(pfmr_doors_t *s, uint8_t input, uint64_t t_from, uint64_t t_to)
+{
+    bool all = false;
+    for (uint64_t t = t_from; t <= t_to; t += 2000) {
+        all = PFMR_doors_poll(s, input, t);
+    }
+    return all;
+}
+
+static void test_doors_cut_times_per_door(void)
+{
+    pfmr_doors_t s;
+    const uint64_t t0 = 1000000;
+    PFMR_doors_start(&s, 0xFF, t0);
+    CHECK(s.watched == 0x0F && s.done == 0);
+    CHECK(!feed(&s, 0xFF, t0 + 2000, t0 + 4000000));            /* all stowed for 4 s */
+    /* Door 1 releases at +4.002 s and stays. */
+    CHECK(!feed(&s, 0xFE, t0 + 4002000, t0 + 4100000));
+    CHECK(s.done == 0x01 && s.t_cut_us[0] == 4002000);
+    /* Doors 2-4 release at +5.000 s together. */
+    CHECK(feed(&s, 0xF0, t0 + 5000000, t0 + 5010000));
+    CHECK(s.done == 0x0F);
+    CHECK(s.t_cut_us[1] == 5000000 && s.t_cut_us[2] == 5000000 && s.t_cut_us[3] == 5000000);
+}
+
+static void test_doors_confirm_after_ten_ms(void)
+{
+    pfmr_doors_t s;
+    PFMR_doors_start(&s, 0xFF, 0);
+    /* Released at 2 ms; at 10 ms only 8 ms have passed: not yet. */
+    CHECK(!feed(&s, 0xFE, 2000, 10000));
+    CHECK(s.done == 0);
+    /* At 12 ms the window of 10 ms is over: confirmed, t_cut = 2 ms. */
+    feed(&s, 0xFE, 12000, 12000);
+    CHECK(s.done == 0x01 && s.t_cut_us[0] == 2000);
+}
+
+static void test_doors_glitch_is_ignored(void)
+{
+    pfmr_doors_t s;
+    PFMR_doors_start(&s, 0xFF, 0);
+    /* 6 ms released, then stowed again: no cut. */
+    feed(&s, 0xFE, 2000, 6000);
+    feed(&s, 0xFF, 8000, 100000);
+    CHECK(s.done == 0);
+    /* Real release later: t_cut is the start of the stable run, not of the glitch. */
+    feed(&s, 0xFE, 102000, 120000);
+    CHECK(s.done == 0x01 && s.t_cut_us[0] == 102000);
+}
+
+static void test_doors_released_at_start_are_not_watched(void)
+{
+    pfmr_doors_t s;
+    /* Doors 2 and 3 already released (bits 1, 2 low). */
+    PFMR_doors_start(&s, 0xF9, 0);
+    CHECK(s.watched == 0x09);
+    /* Only doors 1 and 4 have to release; doors 2 and 3 bouncing back changes nothing. */
+    CHECK(!feed(&s, 0xFF, 2000, 20000));
+    CHECK(feed(&s, 0xF0, 22000, 40000));
+    CHECK(s.done == 0x09);
+    CHECK(s.t_cut_us[1] == 0 && s.t_cut_us[2] == 0);
+}
+
 int main(void)
 {
+    test_burn_start_check();
+    test_doors_cut_times_per_door();
+    test_doors_confirm_after_ten_ms();
+    test_doors_glitch_is_ignored();
+    test_doors_released_at_start_are_not_watched();
     test_path_uses_exp();
     test_group_on_check();
     test_names_and_addresses();

@@ -10,5 +10,5 @@ gcc $CFLAGS -o ../../build/host_test_debounce test_debounce.c ../../src/debounce
 ../../build/host_test_debounce
 gcc $CFLAGS -o ../../build/host_test_report test_report.c ../../src/report.c -lm
 ../../build/host_test_report
-gcc $CFLAGS -o ../../build/host_test_pfm_rules test_pfm_rules.c ../../src/pfm_rules.c ../../src/cli_line.c
+gcc $CFLAGS -o ../../build/host_test_pfm_rules test_pfm_rules.c ../../src/pfm_rules.c ../../src/cli_line.c ../../src/debounce.c
 ../../build/host_test_pfm_rules

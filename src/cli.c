@@ -12,6 +12,7 @@
 #include "pfm_burn.h"
 #include "pfm_exp.h"
 #include "pfm_rules.h"
+#include "report.h"
 #include "tickCount.h"
 
 /* Input path from the USB serial port to the CLI task.
@@ -82,12 +83,14 @@ static void cmd_help(void)
 {
     printf("# commands (case-insensitive, one per line, reply ends with OK or ERR):\n");
     printf("# help     list commands\n");
-    printf("# status   groups per path, expanders answering, uptime\n");
+    printf("# status   groups per path, expanders, action, meta, run counter, BUSERR lock\n");
     printf("# status <expA|expB>   that expander's input register, doors, gates, config\n");
     printf("# i2c <expA|expB|0xNN> read <reg>   raw register read\n");
     printf("# i2c <expA|expB|0xNN> write <reg> <val>   raw register write (never both groups)\n");
+    printf("# meta <R_ohm> <Vres_mV> [note...]   tags the next burn (consumed by one burn)\n");
     printf("# group <primary|backup> <expA|expB|both|gpio> <on|off>   raw group, no auto-off\n");
-    printf("# abort    everything off at once (prints GROUP line if a group was on)\n");
+    printf("# burn <primary|backup> <expA|expB|both|gpio> [read <expA|expB>]   timed burn, 4 CSV rows\n");
+    printf("# abort    everything off at once (GROUP line for a group, ABORT rows for a burn)\n");
     printf("OK\n");
 }
 
@@ -108,14 +111,25 @@ static void cmd_status_all(void)
         printf("#EXP %s 0x%02X %s\n", PFMR_exp_name(e), PFMR_exp_addr(e),
                answered[e] ? "answers" : "no answer");
     }
-    int ag;
+    int ag, ar;
     pfmr_path_t ap;
-    uint32_t ams;
+    uint32_t ams, arun;
     if (PFMB_group_active(&ag, &ap, &ams)) {
         printf("#ACTION group %s %s on_ms=%lu\n", PFMR_group_name(ag), PFMR_path_name(ap),
                (unsigned long)ams);
+    } else if (PFMB_burn_running(&ag, &ap, &ar, &arun, &ams)) {
+        printf("#ACTION burn run=%lu %s %s read=%s on_ms=%lu\n", (unsigned long)arun,
+               PFMR_group_name(ag), PFMR_path_name(ap), PFMR_exp_name(ar), (unsigned long)ams);
     } else {
         printf("#ACTION idle\n");
+    }
+    printf("#META %s\n", PFMB_meta_pending() ? "pending" : "none");
+    printf("#RUN %lu\n", (unsigned long)PFMB_run_count());
+    if (PFMB_locked() && answered[0] && answered[1]) {
+        PFMB_clear_lock();
+        printf("#LOCK cleared (both expanders answer)\n");
+    } else {
+        printf("#LOCK %s\n", PFMB_locked() ? "BUSERR (both expanders must answer)" : "none");
     }
     printf("#UPTIME_US %llu\n", (unsigned long long)TCNT_get_time_us_64());
     printf("OK\n");
@@ -281,13 +295,75 @@ static void cmd_group(int argc, char *argv[])
     printf("OK\n");
 }
 
+/* meta <R_ohm> <Vres_mV> [note...]; argv[3] is the whole note (see execute_line). */
+static void cmd_meta(int argc, char *argv[])
+{
+    double r_ohm, v_mV;
+    if (argc < 3 || !RPT_parse_number(argv[1], &r_ohm) || !RPT_parse_number(argv[2], &v_mV) ||
+        r_ohm <= 0.0 || v_mV < 0.0) {
+        printf("ERR usage: meta <R_ohm > 0> <Vres_mV >= 0> [note...]\n");
+        return;
+    }
+    PFMB_meta_set(r_ohm, v_mV, argc >= 4 ? argv[3] : "");
+    printf("OK\n");
+}
+
+/* burn <primary|backup> <expA|expB|both|gpio> [read <expA|expB>]: returns at once, the 4 CSV
+ * rows come when the burn ends. */
+static void cmd_burn(int argc, char *argv[])
+{
+    int g, read_exp;
+    pfmr_path_t p;
+    bool ok = (argc == 3 || argc == 5) && PFMR_parse_group(argv[1], &g) &&
+              PFMR_parse_path(argv[2], &p);
+    if (ok) {
+        read_exp = p == PFMR_PATH_EXPB ? 1 : 0;     /* expB reads expB; expA, both, gpio read expA */
+        if (argc == 5) {
+            ok = CLIL_streq(argv[3], "read") && PFMR_parse_exp(argv[4], &read_exp);
+        }
+    }
+    if (!ok) {
+        printf("ERR usage: burn <primary|backup> <expA|expB|both|gpio> [read <expA|expB>]\n");
+        return;
+    }
+    int bad = 0;
+    switch (PFMB_burn_start(g, p, read_exp, &bad)) {
+    case PFMB_OK:
+        printf("OK\n");
+        break;
+    case PFMB_NO_META:
+        printf("ERR no meta, give meta <R_ohm> <Vres_mV> first\n");
+        break;
+    case PFMB_ALL_RELEASED:
+        printf("ERR all doors read released on %s, nothing to burn\n", PFMR_exp_name(read_exp));
+        break;
+    case PFMB_GROUP_SEEN:
+        printf("ERR a group already reads on, see status, use abort\n");
+        break;
+    case PFMB_LOCKED:
+        printf("ERR BUSERR lock, run status (both expanders must answer)\n");
+        break;
+    case PFMB_NOT_CONFIGURED:
+        printf("ERR %s not configured (read-back does not match)\n", PFMR_exp_name(bad));
+        break;
+    case PFMB_NO_ANSWER:
+        printf("ERR %s not responding, nothing on\n", PFMR_exp_name(bad));
+        break;
+    case PFMB_BUSY:
+    default:
+        printf("ERR a group or burn is on, use abort first\n");
+        break;
+    }
+}
+
 static void cmd_abort(void)
 {
     int g = 0;
     pfmr_path_t p = PFMR_PATH_GPIO;
     uint32_t ms = 0;
-    bool off_ok = true;
-    if (PFMB_abort(&g, &p, &ms, &off_ok) == PFMB_OK) {
+    bool was_burn = false, off_ok = true;
+    if (PFMB_abort(&g, &p, &ms, &was_burn, &off_ok) == PFMB_OK && !was_burn) {
+        /* a burn is reported by its ABORT rows instead, printed by the burn task */
         printf("GROUP,%s,%s,off,%lu\n", PFMR_group_name(g), PFMR_path_name(p), (unsigned long)ms);
     }
     if (!off_ok) {
@@ -299,10 +375,23 @@ static void cmd_abort(void)
 static void execute_line(char *line)
 {
     char *argv[CLI_MAX_ARGS];
+    char orig[CLIL_MAX_LINE];
+    memcpy(orig, line, sizeof orig);        /* split below is destructive */
     int argc = CLIL_split(line, argv, CLI_MAX_ARGS);
 
     if (argc == 0) {
         return; /* blank line: no reply */
+    }
+    if (PFMB_locked() && !CLIL_streq(argv[0], "help") && !CLIL_streq(argv[0], "status") &&
+        !CLIL_streq(argv[0], "abort")) {
+        printf("ERR BUSERR lock, run status (both expanders must answer)\n");
+        return;
+    }
+    if (CLIL_streq(argv[0], "meta")) {
+        /* The last argument must be the whole free-text note, inner spaces kept. */
+        argc = CLIL_split(orig, argv, 4);
+        cmd_meta(argc, argv);
+        return;
     }
     if (CLIL_streq(argv[0], "help")) {
         cmd_help();
@@ -312,6 +401,8 @@ static void execute_line(char *line)
         cmd_i2c(argc, argv);
     } else if (CLIL_streq(argv[0], "group")) {
         cmd_group(argc, argv);
+    } else if (CLIL_streq(argv[0], "burn")) {
+        cmd_burn(argc, argv);
     } else if (CLIL_streq(argv[0], "abort")) {
         cmd_abort();
     } else {
@@ -321,13 +412,17 @@ static void execute_line(char *line)
 
 /* ---- task ------------------------------------------------------------------ */
 
-/* The banner comes with every USB connection. (The CSV header, printed once per boot, comes
- * with the burn in slice 3.) */
-static void print_banner(void)
+/* The banner comes with every USB connection. The CSV header comes only with the first one
+ * after a boot, so a log that spans several connections has a single header and can be
+ * pasted into a spreadsheet as is. */
+static void print_banner(bool with_header)
 {
     printf("# PFM release-board firmware, input path: %s\n",
            CLI_INPUT_WAKE_TOKEN ? "wake token" : "IRQ callback");
     printf("# type help\n");
+    if (with_header) {
+        printf("%s\n", RPT_HEADER);
+    }
 }
 
 static void CLI_task(void *pvParameters)
@@ -335,6 +430,7 @@ static void CLI_task(void *pvParameters)
     (void)pvParameters;
     clil_t line;
     bool was_connected = false;
+    bool header_printed = false;    /* once per boot */
 
     CLIL_init(&line);
 
@@ -342,7 +438,8 @@ static void CLI_task(void *pvParameters)
         bool connected = stdio_usb_connected();
         if (connected && !was_connected) {
             CLIL_init(&line);
-            print_banner();
+            print_banner(!header_printed);
+            header_printed = true;
         }
         was_connected = connected;
 

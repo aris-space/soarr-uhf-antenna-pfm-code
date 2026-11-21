@@ -5,14 +5,23 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *RPT_pos_name(int pos)
+const char *RPT_outcome_name(rpt_outcome_t o)
 {
-    return pos ? "backup" : "rear";
+    switch (o) {
+    case RPT_CUT:    return "CUT";
+    case RPT_ABORT:  return "ABORT";
+    case RPT_SKIP:   return "SKIP";
+    case RPT_BUSERR:
+    default:         return "BUSERR";
+    }
 }
 
-double RPT_power_mW(double I_mA, double Vres_mV)
+double RPT_power_mW(double R_ohm, double Vres_mV)
 {
-    return Vres_mV * I_mA / 1000.0;
+    if (R_ohm <= 0.0) {
+        return 0.0;
+    }
+    return Vres_mV * Vres_mV / R_ohm / 1000.0;     /* mV^2 / Ohm = uW */
 }
 
 double RPT_energy_mJ(double P_mW, uint64_t t_us)
@@ -25,8 +34,8 @@ uint32_t RPT_ms_from_us(uint64_t t_us)
     return (uint32_t)((t_us + 500u) / 1000u);
 }
 
-/* A number as typed: up to 4 decimals, trailing zeros and a bare '.' removed ("204", "2450.5").
- * Not %g: the SDK's printf pads %g with zeros ("204.000"). */
+/* A number as typed: up to 4 decimals, trailing zeros and a bare '.' removed ("18", "4200.5").
+ * Not %g: the SDK's printf pads %g with zeros ("18.0000"). */
 static void fmt_typed(char *out, size_t size, double v)
 {
     snprintf(out, size, "%.4f", v);
@@ -41,22 +50,24 @@ static void fmt_typed(char *out, size_t size, double v)
     }
 }
 
-size_t RPT_format_line(char *buf, size_t size, uint32_t run, int door, int pos,
-                       const rpt_meta_t *meta, uint64_t t_us, rpt_outcome_t outcome)
+size_t RPT_format_row(char *buf, size_t size, const rpt_burn_t *burn, int door,
+                      const rpt_meta_t *meta, uint64_t t_us, rpt_outcome_t outcome)
 {
     if (size == 0) {
         return 0;
     }
-    char i_txt[24], v_txt[24];
-    fmt_typed(i_txt, sizeof i_txt, meta->I_mA);
+    char r_txt[24], v_txt[24], t_txt[16] = "", e_txt[24] = "";
+    fmt_typed(r_txt, sizeof r_txt, meta->R_ohm);
     fmt_typed(v_txt, sizeof v_txt, meta->Vres_mV);
-    double p = RPT_power_mW(meta->I_mA, meta->Vres_mV);
-    double e = RPT_energy_mJ(p, t_us);
-    int n = snprintf(buf, size, "%lu,%d,%s,%s,%s,%.1f,%lu,%.1f,%s,\"%s\"",
-                     (unsigned long)run, door + 1, RPT_pos_name(pos),
-                     i_txt, v_txt, p,
-                     (unsigned long)RPT_ms_from_us(t_us), e,
-                     outcome == RPT_CUT ? "CUT" : "ABORT", meta->note);
+    double p = RPT_power_mW(meta->R_ohm, meta->Vres_mV);
+    if (outcome != RPT_SKIP) {
+        snprintf(t_txt, sizeof t_txt, "%lu", (unsigned long)RPT_ms_from_us(t_us));
+        snprintf(e_txt, sizeof e_txt, "%.1f", RPT_energy_mJ(p, t_us));
+    }
+    int n = snprintf(buf, size, "%lu,%s,%s,%s,%d,%s,%s,%.1f,%s,%s,%s,\"%s\",%s",
+                     (unsigned long)burn->run, burn->group, burn->path, burn->read, door + 1,
+                     r_txt, v_txt, p, t_txt, e_txt, RPT_outcome_name(outcome), meta->note,
+                     RPT_DEPLOY_PLACEHOLDER);
     if (n < 0) {
         buf[0] = '\0';
         return 0;

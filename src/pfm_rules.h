@@ -8,6 +8,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "debounce.h"
 
 #define PFMR_NUM_DOORS      (4)
 #define PFMR_NUM_GROUPS     (2)     /* 0 = primary, 1 = backup */
@@ -79,6 +80,42 @@ typedef enum {
  * bits 4-5 of every expander that answers). Any group seen on refuses, also the same group:
  * only one group action at a time, and never both groups. */
 pfmr_on_t PFMR_check_group_on(bool action_active, unsigned seen_groups);
+
+/* ---- burn start check -------------------------------------------------------- */
+typedef enum {
+    PFMR_BURN_OK,
+    PFMR_BURN_LOCKED,       /* a BUSERR lock is set: `status` first */
+    PFMR_BURN_BUSY,         /* a `group` or `burn` is on */
+    PFMR_BURN_NO_META,
+    PFMR_BURN_GROUP_SEEN,   /* a group is already on over some path */
+    PFMR_BURN_ALL_RELEASED  /* no door is stowed: nothing to time */
+} pfmr_burn_t;
+
+/* May a burn start? input = the polled expander's input register just before. If several
+ * reasons apply, the first of the order above is reported. */
+pfmr_burn_t PFMR_check_burn_start(bool locked, bool action_active, bool meta_valid,
+                                  unsigned seen_groups, uint8_t input);
+
+/* ---- door tracking during a burn ---------------------------------------------- */
+/* Per door: a release counts once it reads released for DEBO_WINDOW_US (10 ms); shorter
+ * glitches are ignored; t_cut = time of the first poll that saw it released. Doors released
+ * at t0 are not watched. Fed with the polled input register. */
+
+typedef struct {
+    uint64_t t0_us;
+    unsigned watched;               /* doors stowed at t0 (bit n = door n) */
+    unsigned done;                  /* watched doors confirmed released */
+    unsigned released_now;          /* last polled state of the watched doors */
+    debo_t   debo[PFMR_NUM_DOORS];
+    uint64_t t_cut_us[PFMR_NUM_DOORS];  /* from t0, valid for doors in done */
+} pfmr_doors_t;
+
+/* Start tracking with the input register read before the gate went on. */
+void PFMR_doors_start(pfmr_doors_t *s, uint8_t input_at_start, uint64_t t0_us);
+/* Feed one poll (input register, time of the poll). True once every watched door is done. */
+bool PFMR_doors_poll(pfmr_doors_t *s, uint8_t input, uint64_t t_us);
+/* True once every watched door is done. */
+bool PFMR_doors_all_done(const pfmr_doors_t *s);
 
 /* ---- raw register write check ---------------------------------------------- */
 typedef enum {

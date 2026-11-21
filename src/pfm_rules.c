@@ -211,6 +211,69 @@ pfmr_on_t PFMR_check_group_on(bool action_active, unsigned seen_groups)
     return (seen_groups & PFMR_MASK_BOTH) != 0 ? PFMR_ON_GROUP_SEEN : PFMR_ON_OK;
 }
 
+pfmr_burn_t PFMR_check_burn_start(bool locked, bool action_active, bool meta_valid,
+                                  unsigned seen_groups, uint8_t input)
+{
+    if (locked) {
+        return PFMR_BURN_LOCKED;
+    }
+    if (action_active) {
+        return PFMR_BURN_BUSY;
+    }
+    if (!meta_valid) {
+        return PFMR_BURN_NO_META;
+    }
+    if ((seen_groups & PFMR_MASK_BOTH) != 0) {
+        return PFMR_BURN_GROUP_SEEN;
+    }
+    if ((input & 0x0Fu) == 0) {
+        return PFMR_BURN_ALL_RELEASED;
+    }
+    return PFMR_BURN_OK;
+}
+
+void PFMR_doors_start(pfmr_doors_t *s, uint8_t input_at_start, uint64_t t0_us)
+{
+    s->t0_us = t0_us;
+    s->watched = input_at_start & 0x0Fu;    /* stowed = 1 */
+    s->done = 0;
+    s->released_now = 0;
+    for (int d = 0; d < PFMR_NUM_DOORS; d++) {
+        DEBO_init(&s->debo[d]);
+        s->t_cut_us[d] = 0;
+    }
+}
+
+bool PFMR_doors_poll(pfmr_doors_t *s, uint8_t input, uint64_t t_us)
+{
+    for (int d = 0; d < PFMR_NUM_DOORS; d++) {
+        unsigned bit = 1u << d;
+        if ((s->watched & bit) == 0 || (s->done & bit) != 0) {
+            continue;
+        }
+        bool rel = PFMR_door_released(input, d);
+        uint64_t t_cut = 0;
+        bool confirmed = false;
+        if (rel != ((s->released_now & bit) != 0)) {
+            confirmed = DEBO_edge(&s->debo[d], rel, t_us, &t_cut) == DEBO_CONFIRMED;
+            s->released_now = rel ? (s->released_now | bit) : (s->released_now & ~bit);
+        }
+        if (!confirmed) {
+            confirmed = DEBO_poll(&s->debo[d], t_us, &t_cut) == DEBO_CONFIRMED;
+        }
+        if (confirmed) {
+            s->done |= bit;
+            s->t_cut_us[d] = t_cut >= s->t0_us ? t_cut - s->t0_us : 0;
+        }
+    }
+    return PFMR_doors_all_done(s);
+}
+
+bool PFMR_doors_all_done(const pfmr_doors_t *s)
+{
+    return s->done == s->watched;
+}
+
 pfmr_raw_t PFMR_check_raw_write(uint8_t reg, uint8_t val, uint8_t cur_output, uint8_t cur_config,
                                 unsigned other_groups, bool action_active)
 {
