@@ -106,10 +106,10 @@
 #endif
 
 #include <assert.h>
-/* Define to trap errors during development. Gates are driven off BEFORE the assert
- * prints and halts (see docs/plans/2026-10-11-burn-rig-firmware.md, "Safety order"). */
-void BURN_all_off(void);
-#define configASSERT(x)                         do { if (!(x)) { BURN_all_off(); assert(x); } } while (0)
+/* Define to trap errors during development. Both groups are driven off BEFORE the assert
+ * prints and halts (CLAUDE.md, "Safety rules"). */
+void PFMB_all_off(void);
+#define configASSERT(x)                         do { if (!(x)) { PFMB_all_off(); assert(x); } } while (0)
 
 /* Set the following definitions to 1 to include the API function, or zero
 to exclude the API function. */

@@ -44,10 +44,5 @@ int          CLIL_split(char *line, char *argv[], int max_args);
 /* Case-insensitive (ASCII) string equality, for matching commands. */
 bool         CLIL_streq(const char *a, const char *b);
 
-/* Parse a channel from the two arguments "<door 1-4> <rear|backup>" (position
- * case-insensitive). On success stores door 0..3 and position 0 (rear) / 1 (backup) and
- * returns true; anything else returns false and leaves the outputs untouched. */
-bool         CLIL_parse_channel(const char *door_arg, const char *pos_arg, int *door, int *pos);
-
 #endif /*CLI_LINE_H*/
 // clang-format on

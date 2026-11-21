@@ -1,8 +1,4 @@
 #include "cli_line.h"
-#include "gate_ctl.h"
-
-/* The door argument is one digit '1'..'0'+GATEC_NUM_DOORS. */
-_Static_assert(GATEC_NUM_DOORS >= 1 && GATEC_NUM_DOORS <= 9, "door argument is a single digit");
 
 static bool is_space(char c)
 {
@@ -122,25 +118,4 @@ bool CLIL_streq(const char *a, const char *b)
         b++;
     }
     return *a == *b;
-}
-
-bool CLIL_parse_channel(const char *door_arg, const char *pos_arg, int *door, int *pos)
-{
-    if (door_arg == NULL || pos_arg == NULL) {
-        return false;
-    }
-    if (door_arg[0] < '1' || door_arg[0] > '0' + GATEC_NUM_DOORS || door_arg[1] != '\0') {
-        return false;
-    }
-    int p;
-    if (CLIL_streq(pos_arg, "rear")) {
-        p = 0;
-    } else if (CLIL_streq(pos_arg, "backup")) {
-        p = 1;
-    } else {
-        return false;
-    }
-    *door = door_arg[0] - '1';
-    *pos = p;
-    return true;
 }

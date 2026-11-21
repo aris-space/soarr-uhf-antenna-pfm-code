@@ -111,6 +111,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 target_link_libraries(${CMAKE_PROJECT_NAME}
     pico_stdlib
     hardware_timer
+    hardware_i2c
     pico_unique_id
     pico_multicore
     FreeRTOS-Kernel
